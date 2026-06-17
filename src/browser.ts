@@ -486,20 +486,33 @@ export async function bookRoom(params: {
     await page.locator('button:has-text("Complete"), button:has-text("Confirm"), button[type="submit"]').first().click();
     await page.waitForLoadState("networkidle", { timeout: 30000 });
 
-    // Extract confirmation number
-    const confirmationText = await page.locator('[class*="confirmation"], [class*="Confirmation"]').first().textContent({ timeout: 10000 });
+    // VERIFY-OR-FAIL-LOUD: only report success if a REAL confirmation number is
+    // present on the page. Never fabricate a placeholder id.
+    const confirmationText = await page
+      .locator('[class*="confirmation"], [class*="Confirmation"]')
+      .first()
+      .textContent({ timeout: 10000 })
+      .catch(() => null);
     const confirmationMatch = confirmationText?.match(/[A-Z0-9]{8,}/);
+
+    if (!confirmationMatch) {
+      return {
+        success: false,
+        message:
+          "Could not confirm the booking completed — no confirmation number found on the page. The card may or may not have been charged; verify in your IHG account before retrying.",
+      };
+    }
 
     return {
       success: true,
-      confirmationNumber: confirmationMatch?.[0] || "PENDING",
+      confirmationNumber: confirmationMatch[0],
       hotelName: "",
       checkIn: params.checkIn,
       checkOut: params.checkOut,
       roomType: params.roomType,
       totalCost: 0,
       currency: "USD",
-      message: "Booking successful",
+      message: `Booking confirmed. Confirmation number: ${confirmationMatch[0]}`,
     };
   } catch (error) {
     return {

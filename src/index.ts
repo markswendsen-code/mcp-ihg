@@ -141,6 +141,12 @@ const TOOLS: Tool[] = [
           },
           required: ["firstName", "lastName", "email", "phone"],
         },
+        confirm: {
+          type: "boolean",
+          description:
+            "If false (default), returns a preview and does NOT book or charge. If true, completes the booking and charges the card.",
+          default: false,
+        },
       },
       required: ["hotel_id", "room_type", "check_in", "check_out", "guest_info"],
     },
@@ -181,6 +187,12 @@ const TOOLS: Tool[] = [
           type: "string",
           description: "IHG confirmation number to cancel",
         },
+        confirm: {
+          type: "boolean",
+          description:
+            "If false (default), returns a preview and does NOT cancel. If true, cancels the reservation (subject to cancellation policy).",
+          default: false,
+        },
       },
       required: ["confirmation_number"],
     },
@@ -206,6 +218,12 @@ const TOOLS: Tool[] = [
             room_type: { type: "string", description: "New room type" },
             special_requests: { type: "string", description: "Updated special requests" },
           },
+        },
+        confirm: {
+          type: "boolean",
+          description:
+            "If false (default), returns a preview and does NOT modify. If true, applies the changes (may change the rate/charge).",
+          default: false,
         },
       },
       required: ["confirmation_number", "changes"],
@@ -282,9 +300,15 @@ const BookRoomSchema = z.object({
     cardCvv: z.string().optional(),
     specialRequests: z.string().optional(),
   }),
+  confirm: z.boolean().optional().default(false),
 });
 
 const ConfirmationSchema = z.object({ confirmation_number: z.string() });
+
+const CancelSchema = z.object({
+  confirmation_number: z.string(),
+  confirm: z.boolean().optional().default(false),
+});
 
 const ModifySchema = z.object({
   confirmation_number: z.string(),
@@ -295,6 +319,7 @@ const ModifySchema = z.object({
     room_type: z.string().optional(),
     special_requests: z.string().optional(),
   }),
+  confirm: z.boolean().optional().default(false),
 });
 
 const RedeemSchema = z.object({
@@ -370,7 +395,31 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case "ihg_book_room": {
-        const { hotel_id, room_type, check_in, check_out, guest_info } = BookRoomSchema.parse(args);
+        const { hotel_id, room_type, check_in, check_out, guest_info, confirm } = BookRoomSchema.parse(args);
+        if (!confirm) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    preview: true,
+                    executed: false,
+                    action: "book_room",
+                    hotel_id,
+                    room_type,
+                    check_in,
+                    check_out,
+                    guest: `${guest_info.firstName} ${guest_info.lastName}`,
+                    message: `PREVIEW ONLY — no booking made, no card charged. This will BOOK ${room_type} at ${hotel_id} (${check_in} → ${check_out}) and may charge the card. Re-call ihg_book_room with confirm:true to execute.`,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          };
+        }
         const result = await bookRoom({
           hotelId: hotel_id,
           roomType: room_type,
@@ -408,7 +457,27 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case "ihg_cancel_reservation": {
-        const { confirmation_number } = ConfirmationSchema.parse(args);
+        const { confirmation_number, confirm } = CancelSchema.parse(args);
+        if (!confirm) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    preview: true,
+                    executed: false,
+                    action: "cancel_reservation",
+                    confirmation_number,
+                    message: `PREVIEW ONLY — reservation not cancelled. This will CANCEL reservation ${confirmation_number} (subject to cancellation policy; may forfeit a deposit). Re-call ihg_cancel_reservation with confirm:true to execute.`,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          };
+        }
         const result = await cancelReservation(confirmation_number);
         return {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
@@ -416,7 +485,28 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case "ihg_modify_reservation": {
-        const { confirmation_number, changes } = ModifySchema.parse(args);
+        const { confirmation_number, changes, confirm } = ModifySchema.parse(args);
+        if (!confirm) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    preview: true,
+                    executed: false,
+                    action: "modify_reservation",
+                    confirmation_number,
+                    changes,
+                    message: `PREVIEW ONLY — reservation not modified. This will MODIFY reservation ${confirmation_number} (may change the rate/charge). Re-call ihg_modify_reservation with confirm:true to execute.`,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          };
+        }
         const result = await modifyReservation(confirmation_number, {
           checkIn: changes.check_in,
           checkOut: changes.check_out,

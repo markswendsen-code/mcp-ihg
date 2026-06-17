@@ -1,6 +1,6 @@
 {
   "name": "@striderlabs/mcp-ihg",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "MCP server connector for IHG Hotels (Holiday Inn, InterContinental, etc.) using Playwright browser automation",
   "main": "dist/index.js",
   "bin": {
